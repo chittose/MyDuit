@@ -1,101 +1,222 @@
-import Image from "next/image";
+import { createClient } from '@/utils/supabase/server'
+import { redirect } from 'next/navigation'
+import Sidebar from '@/components/sidebar'
+import TopHeader from '@/components/top-header'
+import PriceTicker from '@/components/price-ticker'
+import AddTransactionModal from '@/components/add-transaction-modal'
+import { getWallets, getTransactions, getAssets, getWalletIcon } from '@/lib/supabase-queries'
+import { fetchLivePrices, getUsdToIdr } from '@/lib/prices'
+import { fmtCurrency } from '@/lib/format-currency'
+import CryptoIcon from '@/components/crypto-icon'
+import {
+  ArrowUpRight,
+  ArrowDownRight,
+  Eye,
+  Wallet,
+  TrendingUp,
+  Landmark,
+  ChevronRight,
+  Inbox,
+  Plus,
+} from 'lucide-react'
+import Link from 'next/link'
 
-export default function Home() {
+export const revalidate = 30
+
+export default async function Dashboard() {
+  const supabase = createClient()
+  const { data: { user }, error } = await supabase.auth.getUser()
+  if (error || !user) redirect('/login')
+
+  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  const displayName = profile?.full_name || user.email?.split('@')[0] || 'Investor'
+  const currency = profile?.currency_preference || 'IDR'
+
+  const wallets = await getWallets(user.id)
+  const recentTx = await getTransactions(user.id, 5)
+  const assets = await getAssets(user.id)
+
+  // Fetch live crypto prices
+  const cryptoTickers = assets.filter((a: any) => a.category === 'CRYPTO').map((a: any) => a.ticker)
+  const [livePrices, usdToIdr] = await Promise.all([
+    fetchLivePrices(cryptoTickers),
+    getUsdToIdr(),
+  ])
+
+  const fmt = (n: number) => fmtCurrency(n, currency, usdToIdr)
+
+  const totalCash = wallets.reduce((s: number, w: any) => s + (parseFloat(w.balance) || 0), 0)
+
+  // Calculate investment value using LIVE prices for crypto
+  const totalInvestment = assets.reduce((s: number, a: any) => {
+    const units = parseFloat(a.units) || 0
+    if (a.category === 'CRYPTO') {
+      const liveUsd = livePrices[a.ticker?.toUpperCase()]
+      if (liveUsd) return s + (units * liveUsd * usdToIdr)
+    }
+    return s + (units * (parseFloat(a.avg_buy_price) || 0))
+  }, 0)
+
+  const netWorth = totalCash + totalInvestment
+
   return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+    <div className="flex min-h-screen bg-[#09090b]">
+      <Sidebar activePage="dashboard" />
+      <main className="flex-1 min-w-0 ml-0 lg:ml-[260px] transition-all duration-300">
+        <TopHeader displayName={displayName} email={user.email || ''} />
+        <PriceTicker currency={currency} />
+        <div className="p-4 sm:p-6 lg:p-8 space-y-6 lg:space-y-8">
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+          {/* NET WORTH HERO */}
+          <section className="animate-fade-in">
+            <div className="bg-gradient-to-br from-[#111115] to-[#0d0d10] border border-white/5 rounded-2xl p-5 sm:p-8 relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/10 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/4"></div>
+              <div className="absolute bottom-0 left-0 w-48 h-48 bg-indigo-500/10 rounded-full blur-[80px] translate-y-1/2 -translate-x-1/4"></div>
+              <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start gap-4">
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <p className="text-sm font-medium text-zinc-400">Total Net Worth</p>
+                    <Eye size={14} className="text-zinc-600" />
+                  </div>
+                  <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white mb-4">{fmt(netWorth)}</h2>
+                  <div className="flex items-center gap-4">
+                    <span className="text-sm text-zinc-500">{wallets.length} wallet(s) • {assets.length} asset(s)</span>
+                  </div>
+                </div>
+                <AddTransactionModal wallets={wallets} />
+              </div>
+            </div>
+          </section>
+
+          {/* STAT CARDS */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 animate-fade-in" style={{ animationDelay: '100ms' }}>
+            {[
+              { label: 'Total Cash', value: fmt(totalCash), icon: Wallet, color: 'from-blue-500/20 to-blue-600/5', iconColor: 'text-blue-400', borderColor: 'border-blue-500/10' },
+              { label: 'Investments', value: fmt(totalInvestment), icon: TrendingUp, color: 'from-emerald-500/20 to-emerald-600/5', iconColor: 'text-emerald-400', borderColor: 'border-emerald-500/10' },
+              { label: 'Wallets', value: `${wallets.length}`, icon: Wallet, color: 'from-violet-500/20 to-violet-600/5', iconColor: 'text-violet-400', borderColor: 'border-violet-500/10' },
+              { label: 'Assets', value: `${assets.length}`, icon: Landmark, color: 'from-amber-500/20 to-amber-600/5', iconColor: 'text-amber-400', borderColor: 'border-amber-500/10' },
+            ].map((stat) => (
+              <div key={stat.label} className={`bg-[#111115] border border-white/5 ${stat.borderColor} rounded-2xl p-5 hover:border-white/10 transition-all duration-300 cursor-pointer group`}>
+                <div className="flex items-center justify-between mb-4">
+                  <div className={`p-2.5 rounded-xl bg-gradient-to-br ${stat.color}`}><stat.icon size={18} className={stat.iconColor} /></div>
+                </div>
+                <p className="text-lg sm:text-2xl font-bold text-white mb-1 truncate">{stat.value}</p>
+                <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">{stat.label}</p>
+              </div>
+            ))}
+          </section>
+
+          {/* BOTTOM GRID */}
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 animate-fade-in" style={{ animationDelay: '200ms' }}>
+            {/* Recent Transactions */}
+            <div className="lg:col-span-3 bg-[#111115] border border-white/5 rounded-2xl">
+              <div className="px-6 py-5 flex items-center justify-between border-b border-white/5">
+                <h3 className="text-base font-semibold text-white">Recent Transactions</h3>
+                <Link href="/transactions" className="text-xs font-medium text-zinc-400 hover:text-white transition-colors flex items-center gap-1">View All <ChevronRight size={14} /></Link>
+              </div>
+              {recentTx.length === 0 ? (
+                <div className="px-6 py-16 flex flex-col items-center justify-center text-center">
+                  <Inbox size={40} className="text-zinc-700 mb-4" />
+                  <p className="text-sm font-medium text-zinc-400">Belum ada transaksi</p>
+                  <p className="text-xs text-zinc-600 mt-1">Transaksi pertamamu akan muncul di sini.</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-white/5">
+                  {recentTx.map((tx: Record<string, any>, i: number) => (
+                    <div key={i} className="px-6 py-4 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
+                      <div className="flex items-center gap-4">
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${tx.type === 'IN' ? 'bg-emerald-500/10' : 'bg-rose-500/10'}`}>
+                          {tx.type === 'IN' ? <ArrowUpRight size={18} className="text-emerald-400" /> : <ArrowDownRight size={18} className="text-rose-400" />}
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-white">{tx.description || tx.category}</p>
+                          <p className="text-xs text-zinc-500">{tx.category} • {tx.wallets?.name || '-'}</p>
+                        </div>
+                      </div>
+                      <p className={`text-sm font-semibold tabular-nums ${tx.type === 'IN' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {tx.type === 'IN' ? '+' : '-'}{fmt(parseFloat(tx.amount))}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-2 space-y-6">
+              
+              {/* Wallets */}
+              <div className="bg-[#111115] border border-white/5 rounded-2xl">
+                <div className="px-6 py-5 flex items-center justify-between border-b border-white/5">
+                  <h3 className="text-base font-semibold text-white">My Wallets</h3>
+                  <Link href="/wallets" className="p-1.5 rounded-lg bg-white/5 border border-white/5 text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"><Plus size={14} /></Link>
+                </div>
+                {wallets.length === 0 ? (
+                  <div className="p-8 flex flex-col items-center text-center">
+                    <p className="text-sm text-zinc-400">Belum ada wallet</p>
+                    <Link href="/wallets" className="text-xs text-emerald-400 mt-2 hover:underline">+ Buat wallet pertama</Link>
+                  </div>
+                ) : (
+                  <div className="p-4 space-y-3">
+                    {wallets.map((w: any, i: number) => (
+                      <div key={i} className="flex items-center justify-between px-4 py-3 bg-white/[0.02] rounded-xl border border-white/5 hover:border-white/10 transition-colors cursor-pointer">
+                        <div className="flex items-center gap-3">
+                          <span className="text-lg">{getWalletIcon(w.type)}</span>
+                          <div><p className="text-sm font-medium text-white">{w.name}</p><p className="text-xs text-zinc-500">{w.type}</p></div>
+                        </div>
+                        <p className="text-sm font-semibold text-white tabular-nums">{fmt(parseFloat(w.balance) || 0)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Portfolio */}
+              <div className="bg-[#111115] border border-white/5 rounded-2xl">
+                <div className="px-6 py-5 flex items-center justify-between border-b border-white/5">
+                  <h3 className="text-base font-semibold text-white">Portfolio</h3>
+                  <Link href="/portfolio" className="text-xs font-medium text-zinc-400 hover:text-white transition-colors flex items-center gap-1">All Assets <ChevronRight size={14} /></Link>
+                </div>
+                {assets.length === 0 ? (
+                  <div className="p-8 flex flex-col items-center text-center">
+                    <p className="text-sm text-zinc-400">Belum ada aset investasi</p>
+                    <Link href="/portfolio" className="text-xs text-emerald-400 mt-2 hover:underline">+ Tambah aset pertama</Link>
+                  </div>
+                ) : (
+                  <div className="p-4 space-y-3">
+                    {assets.slice(0, 4).map((a: any, i: number) => {
+                      const units = parseFloat(a.units) || 0
+                      const unitLabel = a.category === 'CRYPTO' ? a.ticker : (a.unit_label || 'unit')
+                      let valueIdr = units * (parseFloat(a.avg_buy_price) || 0)
+                      if (a.category === 'CRYPTO' && livePrices[a.ticker?.toUpperCase()]) {
+                        valueIdr = units * livePrices[a.ticker.toUpperCase()] * usdToIdr
+                      }
+                      return (
+                        <div key={i} className="flex items-center justify-between px-4 py-3 bg-white/[0.02] rounded-xl border border-white/5 hover:border-white/10 transition-colors cursor-pointer">
+                          <div className="flex items-center gap-3">
+                            {a.category === 'CRYPTO' ? (
+                              <CryptoIcon ticker={a.ticker} size={36} />
+                            ) : (
+                              <div className="w-9 h-9 bg-white/5 rounded-lg flex items-center justify-center text-sm font-bold text-zinc-300">{a.ticker?.slice(0,3)}</div>
+                            )}
+                            <div>
+                              <p className="text-sm font-medium text-white">{a.ticker}</p>
+                              <p className="text-xs text-zinc-500">{a.name || a.category}</p>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-sm font-semibold text-white tabular-nums">{units} {unitLabel}</p>
+                            <p className="text-[10px] text-zinc-500">{fmt(valueIdr)}</p>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
     </div>
-  );
+  )
 }
