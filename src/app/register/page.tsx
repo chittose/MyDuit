@@ -7,7 +7,7 @@ import Link from 'next/link'
 export default function RegisterPage({
   searchParams,
 }: {
-  searchParams: { error: string }
+  searchParams: { error?: string; message?: string }
 }) {
   return (
     <div className="flex bg-[#09090b] text-white min-h-screen items-center justify-center p-4">
@@ -27,6 +27,11 @@ export default function RegisterPage({
             {searchParams?.error && (
               <div className="bg-red-500/10 text-red-400 text-sm p-3 rounded-md border border-red-500/20 text-center">
                 {decodeURIComponent(searchParams.error)}
+              </div>
+            )}
+            {searchParams?.message && (
+              <div className="bg-emerald-500/10 text-emerald-400 text-sm p-3 rounded-md border border-emerald-500/20 text-center">
+                {decodeURIComponent(searchParams.message)}
               </div>
             )}
 

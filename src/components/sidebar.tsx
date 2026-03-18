@@ -79,10 +79,10 @@ export default function Sidebar({ activePage }: { activePage: string }) {
               <Link
                 key={item.label}
                 href={item.href}
-                className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 group ${
+                className={`flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-sm font-semibold transition-all duration-300 group ${
                   isActive
-                    ? 'bg-white/10 text-white shadow-lg shadow-white/5'
-                    : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
+                    ? 'bg-emerald-500/10 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.1)]'
+                    : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5'
                 }`}
               >
                 <item.icon size={18} className={isActive ? 'text-emerald-400' : 'text-zinc-500 group-hover:text-zinc-400'} />

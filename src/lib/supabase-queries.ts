@@ -52,6 +52,51 @@ export async function getTransactions(userId: string, limit?: number) {
   return data || []
 }
 
+// ============ STATS ============
+export async function getMonthlyStats(userId: string) {
+  const supabase = createClient()
+  const now = new Date()
+  
+  // Current month bounds
+  const startOfCurrentMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+  
+  // Previous month bounds
+  const startOfPreviousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString()
+  const endOfPreviousMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59).toISOString()
+
+  // Fetch all transactions from start of previous month to now
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('type, amount, created_at')
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .gte('created_at', startOfPreviousMonth)
+
+  const stats = {
+    currentIncome: 0,
+    currentExpense: 0,
+    previousIncome: 0,
+    previousExpense: 0,
+  }
+
+  if (error || !data) return stats
+
+  data.forEach(tx => {
+    const isCurrent = tx.created_at >= startOfCurrentMonth
+    const amount = parseFloat(tx.amount) || 0
+    
+    if (isCurrent) {
+      if (tx.type === 'IN') stats.currentIncome += amount
+      else if (tx.type === 'OUT') stats.currentExpense += amount
+    } else if (tx.created_at <= endOfPreviousMonth) {
+      if (tx.type === 'IN') stats.previousIncome += amount
+      else if (tx.type === 'OUT') stats.previousExpense += amount
+    }
+  })
+
+  return stats
+}
+
 // ============ ASSETS ============
 export async function getAssets(userId: string) {
   const supabase = createClient()

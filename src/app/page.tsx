@@ -4,10 +4,13 @@ import Sidebar from '@/components/sidebar'
 import TopHeader from '@/components/top-header'
 import PriceTicker from '@/components/price-ticker'
 import AddTransactionModal from '@/components/add-transaction-modal'
-import { getWallets, getTransactions, getAssets, getWalletIcon } from '@/lib/supabase-queries'
+import { getWallets, getTransactions, getAssets, getWalletIcon, getMonthlyStats } from '@/lib/supabase-queries'
 import { fetchLivePrices, getUsdToIdr } from '@/lib/prices'
 import { fmtCurrency } from '@/lib/format-currency'
+import { formatTxDate } from '@/lib/format-date'
 import CryptoIcon from '@/components/crypto-icon'
+import NetWorthChart from '@/components/net-worth-chart'
+import AllocationChart from '@/components/allocation-chart'
 import {
   ArrowUpRight,
   ArrowDownRight,
@@ -35,6 +38,7 @@ export default async function Dashboard() {
   const wallets = await getWallets(user.id)
   const recentTx = await getTransactions(user.id, 5)
   const assets = await getAssets(user.id)
+  const monthlyStats = await getMonthlyStats(user.id)
 
   // Fetch live crypto prices
   const cryptoTickers = assets.filter((a: any) => a.category === 'CRYPTO').map((a: any) => a.ticker)
@@ -59,6 +63,39 @@ export default async function Dashboard() {
 
   const netWorth = totalCash + totalInvestment
 
+  // Calculate percentage changes
+  const calcTrend = (current: number, previous: number) => {
+    if (previous === 0) return current > 0 ? 100 : 0
+    return ((current - previous) / previous) * 100
+  }
+  
+  const incomeTrend = calcTrend(monthlyStats.currentIncome, monthlyStats.previousIncome)
+  const expenseTrend = calcTrend(monthlyStats.currentExpense, monthlyStats.previousExpense)
+
+  const allocationData = [
+    { name: 'Cash', value: totalCash, color: '#3b82f6' },
+    { 
+      name: 'Crypto', 
+      value: assets.filter((a: any) => a.category === 'CRYPTO').reduce((s: number, a: any) => s + ((parseFloat(a.units) || 0) * (livePrices[a.ticker?.toUpperCase()] || 0) * usdToIdr), 0),
+      color: '#8b5cf6'
+    },
+    {
+      name: 'US Stocks',
+      value: assets.filter((a: any) => a.category === 'STOCK_US').reduce((s: number, a: any) => s + ((parseFloat(a.units) || 0) * (parseFloat(a.avg_buy_price) || 0)), 0),
+      color: '#06b6d4'
+    },
+    {
+      name: 'IDX Stocks',
+      value: assets.filter((a: any) => a.category === 'STOCK_IDX').reduce((s: number, a: any) => s + ((parseFloat(a.units) || 0) * (parseFloat(a.avg_buy_price) || 0)), 0),
+      color: '#f59e0b'
+    },
+    {
+      name: 'Gold',
+      value: assets.filter((a: any) => a.category === 'GOLD_GLOBAL' || a.category === 'GOLD_LOCAL').reduce((s: number, a: any) => s + ((parseFloat(a.units) || 0) * (parseFloat(a.avg_buy_price) || 0)), 0),
+      color: '#eab308'
+    }
+  ]
+
   return (
     <div className="flex min-h-screen bg-[#09090b]">
       <Sidebar activePage="dashboard" />
@@ -69,21 +106,30 @@ export default async function Dashboard() {
 
           {/* NET WORTH HERO */}
           <section className="animate-fade-in">
-            <div className="bg-gradient-to-br from-[#111115] to-[#0d0d10] border border-white/5 rounded-2xl p-5 sm:p-8 relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/10 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/4"></div>
-              <div className="absolute bottom-0 left-0 w-48 h-48 bg-indigo-500/10 rounded-full blur-[80px] translate-y-1/2 -translate-x-1/4"></div>
-              <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start gap-4">
+            <div className="bg-gradient-to-br from-[#18181b] via-[#111115] to-[#09090b] border border-white/10 rounded-3xl p-6 sm:p-10 relative overflow-hidden shadow-2xl group hover:border-emerald-500/20 transition-all duration-500">
+              <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-500/10 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/4 group-hover:bg-emerald-500/20 transition-colors duration-700"></div>
+              <div className="absolute bottom-0 left-0 w-56 h-56 bg-indigo-500/10 rounded-full blur-[100px] translate-y-1/2 -translate-x-1/4 group-hover:bg-indigo-500/20 transition-colors duration-700"></div>
+              <div className="absolute inset-0 bg-white/[0.01] opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
+              
+              <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start gap-6">
                 <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <p className="text-sm font-medium text-zinc-400">Total Net Worth</p>
-                    <Eye size={14} className="text-zinc-600" />
+                  <div className="flex items-center gap-2 mb-4">
+                    <p className="text-sm font-semibold text-zinc-400 uppercase tracking-wider">Total Net Worth</p>
+                    <Eye size={16} className="text-zinc-500 cursor-pointer hover:text-white transition-colors" />
                   </div>
-                  <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white mb-4">{fmt(netWorth)}</h2>
-                  <div className="flex items-center gap-4">
-                    <span className="text-sm text-zinc-500">{wallets.length} wallet(s) • {assets.length} asset(s)</span>
+                  <h2 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white via-zinc-200 to-zinc-400 mb-5">{fmt(netWorth)}</h2>
+                  <div className="flex items-center gap-4 bg-white/5 w-fit px-4 py-2 rounded-full border border-white/5 backdrop-blur-sm">
+                    <span className="text-sm font-medium text-zinc-300">{wallets.length} <span className="text-zinc-500">wallet(s)</span></span>
+                    <div className="w-1 h-1 rounded-full bg-zinc-600"></div>
+                    <span className="text-sm font-medium text-zinc-300">{assets.length} <span className="text-zinc-500">asset(s)</span></span>
                   </div>
                 </div>
-                <AddTransactionModal wallets={wallets} />
+                <div className="relative z-20 shadow-lg shadow-emerald-500/10 rounded-xl overflow-hidden">
+                   <AddTransactionModal wallets={wallets} />
+                </div>
+              </div>
+              <div className="mt-8 pt-6 border-t border-white/5">
+                <NetWorthChart currentNetWorth={netWorth} currency={currency} usdToIdr={usdToIdr} />
               </div>
             </div>
           </section>
@@ -93,15 +139,47 @@ export default async function Dashboard() {
             {[
               { label: 'Total Cash', value: fmt(totalCash), icon: Wallet, color: 'from-blue-500/20 to-blue-600/5', iconColor: 'text-blue-400', borderColor: 'border-blue-500/10' },
               { label: 'Investments', value: fmt(totalInvestment), icon: TrendingUp, color: 'from-emerald-500/20 to-emerald-600/5', iconColor: 'text-emerald-400', borderColor: 'border-emerald-500/10' },
-              { label: 'Wallets', value: `${wallets.length}`, icon: Wallet, color: 'from-violet-500/20 to-violet-600/5', iconColor: 'text-violet-400', borderColor: 'border-violet-500/10' },
-              { label: 'Assets', value: `${assets.length}`, icon: Landmark, color: 'from-amber-500/20 to-amber-600/5', iconColor: 'text-amber-400', borderColor: 'border-amber-500/10' },
+              { 
+                label: 'Income (This Month)', 
+                value: fmt(monthlyStats.currentIncome), 
+                icon: ArrowUpRight, 
+                color: 'from-emerald-500/20 to-emerald-600/5', 
+                iconColor: 'text-emerald-400', 
+                borderColor: 'border-emerald-500/10',
+                trend: incomeTrend,
+                trendType: 'positive'
+              },
+              { 
+                label: 'Expense (This Month)', 
+                value: fmt(monthlyStats.currentExpense), 
+                icon: ArrowDownRight, 
+                color: 'from-rose-500/20 to-rose-600/5', 
+                iconColor: 'text-rose-400', 
+                borderColor: 'border-rose-500/10',
+                trend: expenseTrend,
+                trendType: 'negative'
+              },
             ].map((stat) => (
-              <div key={stat.label} className={`bg-[#111115] border border-white/5 ${stat.borderColor} rounded-2xl p-5 hover:border-white/10 transition-all duration-300 cursor-pointer group`}>
-                <div className="flex items-center justify-between mb-4">
-                  <div className={`p-2.5 rounded-xl bg-gradient-to-br ${stat.color}`}><stat.icon size={18} className={stat.iconColor} /></div>
+              <div key={stat.label} className={`bg-[#111115]/80 backdrop-blur-md border border-white/5 ${stat.borderColor} rounded-2xl p-6 hover:border-white/10 hover:bg-[#18181b]/90 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/20 transition-all duration-300 cursor-pointer group flex flex-col justify-between`}>
+                <div>
+                  <div className="flex items-center justify-between mb-5">
+                    <div className={`p-3 rounded-xl bg-gradient-to-br ${stat.color} shadow-inner`}><stat.icon size={20} className={stat.iconColor} /></div>
+                    {stat.trend !== undefined && (
+                      <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                        stat.trend > 0 
+                          ? (stat.trendType === 'positive' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400')
+                          : stat.trend < 0
+                          ? (stat.trendType === 'positive' ? 'bg-rose-500/10 text-rose-400' : 'bg-emerald-500/10 text-emerald-400')
+                          : 'bg-zinc-500/10 text-zinc-400'
+                      }`}>
+                        {stat.trend > 0 ? <TrendingUp size={10} /> : stat.trend < 0 ? <TrendingUp size={10} className="rotate-180" /> : null}
+                        {stat.trend > 0 ? '+' : ''}{stat.trend.toFixed(1)}%
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white mb-1.5 truncate tracking-tight">{stat.value}</p>
                 </div>
-                <p className="text-lg sm:text-2xl font-bold text-white mb-1 truncate">{stat.value}</p>
-                <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">{stat.label}</p>
+                <p className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">{stat.label}</p>
               </div>
             ))}
           </section>
@@ -115,10 +193,12 @@ export default async function Dashboard() {
                 <Link href="/transactions" className="text-xs font-medium text-zinc-400 hover:text-white transition-colors flex items-center gap-1">View All <ChevronRight size={14} /></Link>
               </div>
               {recentTx.length === 0 ? (
-                <div className="px-6 py-16 flex flex-col items-center justify-center text-center">
-                  <Inbox size={40} className="text-zinc-700 mb-4" />
-                  <p className="text-sm font-medium text-zinc-400">Belum ada transaksi</p>
-                  <p className="text-xs text-zinc-600 mt-1">Transaksi pertamamu akan muncul di sini.</p>
+                <div className="px-6 py-16 m-6 flex flex-col items-center justify-center text-center bg-zinc-900/30 border-2 border-dashed border-white/5 rounded-2xl hover:border-white/10 hover:bg-zinc-900/50 transition-colors">
+                  <div className="w-16 h-16 bg-white/5 rounded-full flex items-center justify-center mb-4">
+                    <Inbox size={28} className="text-zinc-500" />
+                  </div>
+                  <p className="text-sm font-semibold text-white">Belum ada transaksi</p>
+                  <p className="text-xs text-zinc-500 mt-1.5 max-w-[200px]">Catat pemasukan atau pengeluaran pertamamu untuk mulai memantau arus kas.</p>
                 </div>
               ) : (
                 <div className="divide-y divide-white/5">
@@ -130,7 +210,10 @@ export default async function Dashboard() {
                         </div>
                         <div>
                           <p className="text-sm font-medium text-white">{tx.description || tx.category}</p>
-                          <p className="text-xs text-zinc-500">{tx.category} • {tx.wallets?.name || '-'}</p>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <p className="text-xs text-zinc-400">{tx.category} • {tx.wallets?.name || '-'}</p>
+                            <span className="text-[10px] text-zinc-500 px-1.5 py-0.5 bg-white/5 rounded-md border border-white/5">{formatTxDate(tx.created_at)}</span>
+                          </div>
                         </div>
                       </div>
                       <p className={`text-sm font-semibold tabular-nums ${tx.type === 'IN' ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -151,9 +234,13 @@ export default async function Dashboard() {
                   <Link href="/wallets" className="p-1.5 rounded-lg bg-white/5 border border-white/5 text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"><Plus size={14} /></Link>
                 </div>
                 {wallets.length === 0 ? (
-                  <div className="p-8 flex flex-col items-center text-center">
-                    <p className="text-sm text-zinc-400">Belum ada wallet</p>
-                    <Link href="/wallets" className="text-xs text-emerald-400 mt-2 hover:underline">+ Buat wallet pertama</Link>
+                  <div className="m-5 p-8 flex flex-col items-center text-center bg-violet-500/5 border-2 border-dashed border-violet-500/20 rounded-xl hover:bg-violet-500/10 transition-colors">
+                    <Wallet size={32} className="text-violet-500/50 mb-3" />
+                    <p className="text-sm font-medium text-white">Belum ada dompet</p>
+                    <p className="text-xs text-zinc-500 mt-1 mb-4">Pantau saldo rekening atau e-wallet di sini.</p>
+                    <Link href="/wallets" className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium rounded-lg transition-colors shadow-lg shadow-violet-500/20">
+                      + Tambah Wallet
+                    </Link>
                   </div>
                 ) : (
                   <div className="p-4 space-y-3">
@@ -177,12 +264,21 @@ export default async function Dashboard() {
                   <Link href="/portfolio" className="text-xs font-medium text-zinc-400 hover:text-white transition-colors flex items-center gap-1">All Assets <ChevronRight size={14} /></Link>
                 </div>
                 {assets.length === 0 ? (
-                  <div className="p-8 flex flex-col items-center text-center">
-                    <p className="text-sm text-zinc-400">Belum ada aset investasi</p>
-                    <Link href="/portfolio" className="text-xs text-emerald-400 mt-2 hover:underline">+ Tambah aset pertama</Link>
+                  <div className="m-5 p-8 flex flex-col items-center text-center bg-amber-500/5 border-2 border-dashed border-amber-500/20 rounded-xl hover:bg-amber-500/10 transition-colors">
+                    <Landmark size={32} className="text-amber-500/50 mb-3" />
+                    <p className="text-sm font-medium text-white">Belum ada aset investasi</p>
+                    <p className="text-xs text-zinc-500 mt-1 mb-4">Mulai lacak portofolio kripto atau saham.</p>
+                    <Link href="/portfolio" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium rounded-lg transition-colors shadow-lg shadow-amber-500/20">
+                      + Tambah Aset Pertama
+                    </Link>
                   </div>
                 ) : (
-                  <div className="p-4 space-y-3">
+                  <div className="p-4 space-y-4">
+                    <div className="bg-white/[0.02] border border-white/5 rounded-xl p-4">
+                      <p className="text-xs font-semibold text-zinc-400 mb-3 uppercase tracking-wider">Asset Allocation</p>
+                      <AllocationChart data={allocationData} currency={currency} usdToIdr={usdToIdr} />
+                    </div>
+                    <div className="space-y-3">
                     {assets.slice(0, 4).map((a: any, i: number) => {
                       const units = parseFloat(a.units) || 0
                       const unitLabel = a.category === 'CRYPTO' ? a.ticker : (a.unit_label || 'unit')
@@ -210,6 +306,7 @@ export default async function Dashboard() {
                         </div>
                       )
                     })}
+                    </div>
                   </div>
                 )}
               </div>
